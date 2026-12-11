@@ -1,10 +1,13 @@
 """Version simplifiee du calendrier : colonnes lisibles + couleurs par mois.
 
 Colonnes : MONTH | DATE | TIME | DURATION | VENUE | COUNTRY | FORMAT |
-           TYPE | STAFF CONCERNED | ACTIVITY | OBJECTIVES | STATUS
+           TYPE | STAFF CONCERNED | ACTIVITY | PARTICIPANTS/PARTNERS |
+           OBJECTIVES, EXPECTED OUTCOMES | STATUS OF REPORT
 DATE/TIME sont des valeurs natives Excel (yyyy-mm-dd / hh:mm).
+DURATION exprimee en heures. Libelles et objectifs en anglais.
 """
 import json
+import re
 from pathlib import Path
 
 from openpyxl import Workbook
@@ -16,16 +19,18 @@ from date_parser import parse_date_range, status_for
 ROOT = Path(__file__).resolve().parents[2]
 ENR = ROOT / "data" / "statistics" / "activities_enriched.json"
 BOOK = ROOT / "data" / "processed" / "book_data.json"
+NEWS_OBJ = ROOT / "data" / "processed" / "news_objectives.json"
+TRANS = ROOT / "data" / "processed" / "translations.json"
 OUT = ROOT / "output" / "final" / "AU-IAPSC_Activites_Mensuelles_2026.xlsx"
 OUT.parent.mkdir(parents=True, exist_ok=True)
 
-MONTHS_FR = {
-    "2026-02": "Février", "2026-03": "Mars", "2026-04": "Avril",
-    "2026-05": "Mai", "2026-06": "Juin", "2026-07": "Juillet",
-    "2026-08": "Août", "2026-09": "Septembre", "2026-10": "Octobre",
-    "2026-11": "Novembre", "2026-12": "Décembre",
+MONTHS_EN = {
+    "2026-02": "February", "2026-03": "March", "2026-04": "April",
+    "2026-05": "May", "2026-06": "June", "2026-07": "July",
+    "2026-08": "August", "2026-09": "September", "2026-10": "October",
+    "2026-11": "November", "2026-12": "December",
 }
-MONTH_ORDER = list(MONTHS_FR)
+MONTH_ORDER = list(MONTHS_EN)
 
 GREEN = "1E7A44"
 DEEP = "0B3D24"
@@ -61,6 +66,15 @@ TIME_RE = __import__("re").compile(
     r"\d{1,2}[:hH]\d{2}\s*(?:[AP]\.?[Mm]\.?)?"
     r"(?:\s*[-–]\s*\d{1,2}[:hH]?\d{2}\s*(?:[AP]\.?[Mm]\.?)?)?")
 
+NEWS_MAP = {}
+TRANS_MAP = {}
+
+
+def tr(s):
+    """Traduit une chaine via le cache MyMemory (fallback : original)."""
+    v = clean(s)
+    return TRANS_MAP.get(v, v) if v else ""
+
 
 def extract_time(date_str):
     m = TIME_RE.search(date_str or "")
@@ -71,9 +85,13 @@ def clean(s):
     return (s or "").replace("\xa0", " ").strip()
 
 
-HEADERS = ["MONTH", "DATE", "TIME", "DURATION", "VENUE", "COUNTRY",
+def norm_key(s):
+    return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
+
+
+HEADERS = ["MONTH", "DATE", "TIME", "DURATION (HOURS)", "VENUE", "COUNTRY",
            "FORMAT", "TYPE", "STAFF CONCERNED", "ACTIVITY",
-           "PARTICIPANTS/PARTIENERS",
+           "PARTICIPANTS/PARTNERS",
            "OBJECTIVES, EXPECTED OUTCOMES", "STATUS OF REPORT"]
 WIDTHS = [12, 12, 10, 10, 36, 14, 13, 14, 32, 52, 30, 52, 20]
 
@@ -89,7 +107,7 @@ def est_height(vals):
 
 
 def fmt_duration(ds, de, ts, te):
-    """Duree lisible a partir des dates/heures parsees."""
+    """Duree totale exprimee en heures (jours x 24 + plage horaire)."""
     import datetime as _dt
     days = (de - ds).days if (ds and de) else 0
     minutes = 0
@@ -99,15 +117,84 @@ def fmt_duration(ds, de, ts, te):
         minutes = int(delta.total_seconds() // 60)
         if minutes < 0:
             minutes += 24 * 60  # plage nocturne
-    if days <= 0 and minutes <= 0:
+    total = days * 1440 + minutes
+    if total <= 0:
         return ""
-    parts = []
-    if days:
-        parts.append(f"{days} j")
-    if minutes:
-        h, m = divmod(minutes, 60)
-        parts.append(f"{h} h" + (f" {m:02d}" if m else ""))
-    return " ".join(parts) if parts else ""
+    if total < 60:
+        return f"{total} min"
+    h, m = divmod(total, 60)
+    return f"{h} h" + (f" {m:02d}" if m else "")
+
+
+FORMAT_EN = {"Présentiel": "In person", "En ligne": "Online",
+             "Hybride": "Hybrid"}
+TYPE_EN = {"Réunion / Gouvernance": "Meeting / Governance",
+           "Atelier / Formation": "Workshop / Training",
+           "Mission / Voyage": "Mission / Travel",
+           "Webinaire / Visio": "Webinar / Video call",
+           "Projet / Partenariat": "Project / Partnership",
+           "Autre": "Other"}
+
+OBJECTIVES_BY_TYPE_EN = {
+    "Meeting / Governance":
+        "Strengthen AU-IAPSC institutional coordination and governance.",
+    "Workshop / Training":
+        "Strengthen the phytosanitary capacities of national organisations "
+        "and African experts.",
+    "Mission / Travel":
+        "Contribute to regional phytosanitary harmonisation and the sharing "
+        "of experience.",
+    "Webinar / Video call":
+        "Disseminate phytosanitary knowledge and promote remote technical "
+        "exchanges.",
+    "Project / Partnership":
+        "Advance continental phytosanitary cooperation partnerships and "
+        "projects.",
+    "Other":
+        "Contribute to the implementation of the AU-IAPSC phytosanitary "
+        "mandate.",
+}
+
+
+def objectives_en(x, obj_fr):
+    """English objectives: factual news-based text first, else type template."""
+    key = f"{x['period']}|{norm_key(x['activity'])}"
+    if key in NEWS_MAP:
+        return NEWS_MAP[key].get("objective_en") or obj_fr
+    t = x["activity"]
+    etype = TYPE_EN.get(x["type"], "Other")
+    base = OBJECTIVES_BY_TYPE_EN.get(etype, OBJECTIVES_BY_TYPE_EN["Other"])
+    if "CPM" in t or "Conference of Parties" in t or "Conférence" in t:
+        return ("Carry Africa's voice at the CIPV Conference of the Parties "
+                "and contribute to the global phytosanitary agenda.")
+    if "Banana Bunchy" in t or "BBTD" in t:
+        return ("Strengthen Africa's coordination of banana bunchy top "
+                "disease management through the STDF project.")
+    if "IPPC" in t or "CIPV" in t or "Phytosanitary Convention" in t:
+        return ("Contribute to the IPPC's regional work for Africa and to "
+                "the harmonisation of phytosanitary measures.")
+    if "CAADP" in t or "La H" in t or "Kampala" in t or "Havane" in t:
+        return ("Support the domestication and implementation of CAADP "
+                "guidelines for African agriculture.")
+    if "Phytosanitary Programme" in t or "APP" in t or "ToT" in t \
+            or "Train-the-Trainer" in t:
+        return ("Deploy Phase 3 of the Africa Phytosanitary Programme and "
+                "train trainers in member countries.")
+    if "Day of Plant Health" in t or "IDPH" in t:
+        return ("Celebrate the International Day of Plant Health and raise "
+                "awareness of plant health's role in food security.")
+    if "GreenPass" in t or "Seed" in t or "Semence" in t:
+        return ("Facilitate regional exchanges of seeds and planting "
+                "material in compliance with phytosanitary standards.")
+    if "STDF" in t:
+        return ("Ensure coordination of the STDF project on banana bunchy "
+                "top disease management in Africa.")
+    if "Biopesticide" in t or "biopesticide" in t:
+        return ("Contribute to continental guidelines on biopesticides and "
+                "chemical alternatives.")
+    if "Steering Committee" in t:
+        return ("Ensure AU-IAPSC governance and strategic steering.")
+    return base
 
 
 def month_key(x):
@@ -135,17 +222,22 @@ def main():
     for m in book["months"].values():
         for a in m["activities"]:
             obj_map[(m["period"], clean(a["activity"]))] = a["objectives"]
+    global NEWS_MAP, TRANS_MAP
+    NEWS_MAP = (json.loads(NEWS_OBJ.read_text(encoding="utf-8"))
+                if NEWS_OBJ.exists() else {})
+    TRANS_MAP = (json.loads(TRANS.read_text(encoding="utf-8"))
+                 if TRANS.exists() else {})
 
     wb = Workbook()
     ws = wb.active
-    ws.title = "Activités"
+    ws.title = "Activities"
     ws.sheet_view.showGridLines = False
 
     NCOL = len(HEADERS)
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=NCOL)
     t = ws.cell(1, 1,
-                "RAPPORT DES ACTIVITÉS ANNUELLES DU CONSEIL PHYTOSANITAIRE "
-                "INTER-AFRICAIN DE L'UNION AFRICAINE — 2026")
+                "ANNUAL ACTIVITY REPORT OF THE AFRICAN UNION INTER-AFRICAN "
+                "PHYTO SANITARY COUNCIL — 2026")
     t.font = Font(name="Calibri", size=13, bold=True, color=DEEP)
     t.alignment = Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[1].height = 30
@@ -164,7 +256,7 @@ def main():
     for per in month_keys:
         items = sorted(groups[per],
                        key=lambda it: (it[1] or _dt.date.max))
-        label = MONTHS_FR.get(per, per)
+        label = MONTHS_EN.get(per, per)
         sat_hex, tint_hex, mc_text = MONTH_COLORS.get(
             per, (GREEN, PALE, "FFFFFF"))
         month_fill = PatternFill("solid", fgColor=sat_hex)
@@ -174,11 +266,12 @@ def main():
             status = status_for(x["period"], ds, de, x["date"])
             obj = obj_map.get((x["period"], clean(x["activity"])), "")
             vals = [ds, ts, fmt_duration(ds, de, ts, te),
-                    clean(x["venue"]), clean(x["country"]),
-                    clean(x["format"]), clean(x["type"]),
-                    clean(x["staff"]), clean(x["activity"]),
-                    clean(x.get("partners", "")),
-                    clean(obj), status]
+                    tr(x["venue"]), tr(x["country"]),
+                    FORMAT_EN.get(clean(x["format"]), clean(x["format"])),
+                    TYPE_EN.get(clean(x["type"]), clean(x["type"])),
+                    tr(x["staff"]), tr(x["activity"]),
+                    tr(x.get("partners", "")),
+                    objectives_en(x, obj), status]
             ws.row_dimensions[r].height = est_height(
                 [str(v) if v else "" for v in vals])
             for col, val in enumerate(vals, 2):

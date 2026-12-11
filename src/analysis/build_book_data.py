@@ -2,7 +2,8 @@
 
 - Loads data/statistics/activities_enriched.json
 - Marks every activity "Realisee - documentee" (user confirmed all took place)
-- Drafts objectives/outcomes text by activity type (editorial, to validate)
+- Drafts objectives/outcomes text by activity type (editorial, to validate);
+  factual objectives from au-iapsc.org articles override via news_objectives.json
 - Selects the most important activities per month for full treatment
 - Computes February-December 2026 stats (November still in progress)
 - Assigns editorial photos (newsletter/annual archives) to feature slots
@@ -10,11 +11,16 @@
 
 import json
 import re
+import sys
 from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src" / "statistics"))
+from partners import norm_activity  # noqa: E402
+
 ENR = ROOT / "data" / "statistics" / "activities_enriched.json"
+NEWS_OBJ = ROOT / "data" / "processed" / "news_objectives.json"
 OUT = ROOT / "data" / "processed" / "book_data.json"
 OUT.parent.mkdir(parents=True, exist_ok=True)
 
@@ -129,6 +135,14 @@ def select_important(acts: list) -> list:
 
 def main() -> None:
     rows = json.loads(ENR.read_text(encoding="utf-8"))
+    news_obj = (json.loads(NEWS_OBJ.read_text(encoding="utf-8"))
+                if NEWS_OBJ.exists() else {})
+
+    def objectives_for(r: dict) -> str:
+        key = f"{r['period']}|{norm_activity(r['activity'])}"
+        if key in news_obj:
+            return news_obj[key]["objective"]
+        return draft_objectives(r)
 
     months = {}
     for per in sorted({r["period"] for r in rows}):
@@ -141,7 +155,7 @@ def main() -> None:
                 "activity": r["activity"], "country": r["country"],
                 "partners": r.get("partners", ""),
                 "format": r["format"], "type": r["type"],
-                "objectives": draft_objectives(r),
+                "objectives": objectives_for(r),
                 "status": "Réalisée — documentée",
                 "source": "Matrice mensuelle .docm",
                 "highlight": is_highlight(r),
