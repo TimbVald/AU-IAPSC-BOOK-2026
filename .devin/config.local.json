@@ -2,7 +2,10 @@
   "permissions": {
     "allow": [
       "Exec(curl.exe)",
-      "Exec(Select-Object)"
+      "Exec(Select-Object)",
+      "Exec(.\\.venv\\Scripts\\python.exe)",
+      "Exec(.venv/Scripts/python.exe)",
+      "Exec(Get-ChildItem)"
     ]
   }
 }

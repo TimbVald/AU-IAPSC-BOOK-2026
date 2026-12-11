@@ -27,7 +27,7 @@ MONTHS_FR = {
     "2026-02": "Février", "2026-03": "Mars", "2026-04": "Avril",
     "2026-05": "Mai", "2026-06": "Juin", "2026-07": "Juillet",
     "2026-08": "Août", "2026-09": "Septembre", "2026-10": "Octobre",
-    "2026-11": "Novembre",
+    "2026-11": "Novembre", "2026-12": "Décembre",
 }
 MONTH_ORDER = list(MONTHS_FR)
 
@@ -61,6 +61,7 @@ MONTH_COLORS = {
     "2026-09": ("0B3D24", "E4EEE8", "FFFFFF"),   # vert IAPSC
     "2026-10": ("7D122C", "F0E3E8", "FFFFFF"),   # bordeaux foncé
     "2026-11": ("8F6D00", "F8EFD2", "FFFFFF"),   # or foncé UA
+    "2026-12": ("1F4E79", "E8EEF7", "FFFFFF"),   # bleu nuit
 }
 TITLE_FONT = Font(name="Calibri", size=16, bold=True, color=DEEP)
 SUB_FONT = Font(name="Calibri", size=10, color="8A9A94")
@@ -123,7 +124,7 @@ def main() -> None:
 
     ws["B2"] = "AU-IAPSC — Calendrier annuel des activités 2026"
     ws["B2"].font = TITLE_FONT
-    ws["B3"] = "Inter-African Phytosanitary Council · Février à Novembre 2026"
+    ws["B3"] = "Inter-African Phytosanitary Council · Février à Décembre 2026"
     ws["B3"].font = SUB_FONT
 
     r = 5
@@ -138,13 +139,14 @@ def main() -> None:
     from collections import Counter
     sub = [x for x in rows if x["period"] != "2026-11"]
     kpis = [
-        ("Activités réalisées (février–octobre 2026)", len(sub)),
-        ("Mois documentés", 9),
+        ("Activités réalisées (février–décembre 2026, hors novembre)", len(sub)),
+        ("Mois documentés", 11),
         ("Pays / lieux distincts", len({x["country"] for x in sub if x["country"]})),
         ("En présentiel", sum(1 for x in sub if x["format"] == "Présentiel")),
         ("En ligne", sum(1 for x in sub if x["format"] == "En ligne")),
         ("Hybride", sum(1 for x in sub if x["format"] == "Hybride")),
         ("Activités novembre (en cours)", sum(1 for x in rows if x["period"] == "2026-11")),
+        ("Activités décembre 2026", sum(1 for x in rows if x["period"] == "2026-12")),
         ("Total lignes du tableau", len(rows)),
     ]
     for i, (label, val) in enumerate(kpis):
@@ -163,7 +165,7 @@ def main() -> None:
     r2 = r + len(kpis) + 3
     ws.cell(r2, 2, "Notes").font = Font(name="Calibri", size=11, bold=True, color=BORDEAUX)
     notes = [
-        "• Toutes les activités de février à octobre 2026 ont eu lieu (confirmé).",
+        "• Toutes les activités de février à décembre 2026 (hors novembre) ont eu lieu (confirmé).",
         "• Novembre 2026 : mois en cours — lignes signalées « En cours ».",
         "• DATE START / DATE END / TIME START / TIME END : valeurs parsées automatiquement depuis le champ Dates (format natif Excel, prêtes pour Power BI). DATES (SOURCE) conserve le texte original.",
         "• « Objectives » : reformulations éditoriales issues des matrices et documents de référence — à valider.",
@@ -188,7 +190,7 @@ def main() -> None:
     wa.freeze_panes = "A3"
 
     # col A = mois (fusion verticale), cols B.. = données
-    NCOL = 14  # A..N
+    NCOL = 15  # A..O
     DATA_START = 2  # colonne B
 
     # row 1 : titre du rapport
@@ -203,8 +205,9 @@ def main() -> None:
     headers = ["MONTH", "DATE START", "DATE END", "TIME START", "TIME END",
                "DATES (SOURCE)", "VENUE", "COUNTRY", "FORMAT", "TYPE",
                "STAFF CONCERNED", "ACTIVITY",
+               "PARTICIPANTS/PARTIENERS",
                "OBJECTIVES, EXPECTED OUTCOMES", "STATUS OF REPORT"]
-    widths = [12, 12, 12, 10, 10, 26, 30, 14, 11, 18, 32, 48, 48, 17]
+    widths = [12, 12, 12, 10, 10, 26, 30, 14, 11, 18, 32, 48, 30, 48, 17]
     for i, (h, w) in enumerate(zip(headers, widths), 1):
         c = wa.cell(2, i, h)
         c.font = HEAD_FONT
@@ -226,22 +229,36 @@ def main() -> None:
 
     r = 3
     data_widths = widths[1:]
-    for per in MONTH_ORDER:
-        mrows = [x for x in rows if x["period"] == per]
-        if not mrows:
-            continue
+
+    def month_key(x):
+        # les lignes de la matrice de décembre restent en décembre
+        # même si l'activité démarre fin novembre
+        if x["period"] == "2026-12":
+            return "2026-12"
+        ds0, *_ = parse_date_range(x["date"], x["period"])
+        return f"{ds0.year}-{ds0.month:02d}" if ds0 else x["period"]
+
+    parsed = [(x, *parse_date_range(x["date"], x["period"])) for x in rows]
+    groups = {}
+    for it in parsed:
+        groups.setdefault(month_key(it[0]), []).append(it)
+
+    for per in sorted(groups):
+        items = sorted(groups[per],
+                       key=lambda it: (it[1] or datetime.date.max))
+        label = MONTHS_FR.get(per, per)
         sat_hex, tint_hex, mc_text = MONTH_COLORS.get(per, (GREEN, PALE, "FFFFFF"))
         month_fill = PatternFill("solid", fgColor=sat_hex)
         tint_fill = PatternFill("solid", fgColor=tint_hex)
         start = r
-        for k, x in enumerate(mrows):
-            ds, de, ts, te = parse_date_range(x["date"], per)
-            status = status_for(per, ds, de, x["date"])
-            obj = obj_map.get((per, clean(x["activity"])), "")
+        for x, ds, de, ts, te in items:
+            status = status_for(x["period"], ds, de, x["date"])
+            obj = obj_map.get((x["period"], clean(x["activity"])), "")
             row_vals = [ds, de, ts, te, clean(x["date"]),
                         clean(x["venue"]), clean(x["country"]),
                         clean(x["format"]), clean(x["type"]),
                         clean(x["staff"]), clean(x["activity"]),
+                        clean(x.get("partners", "")),
                         clean(obj), status]
             h = est_height([str(v) if v else "" for v in row_vals],
                            data_widths)
@@ -265,7 +282,7 @@ def main() -> None:
             cc = wa.cell(rr, 1)
             cc.fill = month_fill
             cc.border = BORDER
-        mc = wa.cell(start, 1, f"{MONTHS_FR[per].upper()}\n2026")
+        mc = wa.cell(start, 1, f"{label.upper()}\n2026")
         mc.font = Font(name="Calibri", size=11, bold=True, color=mc_text)
         mc.alignment = Alignment(horizontal="center", vertical="center",
                                  wrap_text=True)

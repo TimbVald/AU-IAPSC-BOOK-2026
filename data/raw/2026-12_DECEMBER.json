@@ -1,0 +1,59 @@
+{
+  "file": "December 2026 draft activities matrix.docm",
+  "month_title": "DECEMBER 2026",
+  "month": "DECEMBER",
+  "month_num": 12,
+  "year": 2026,
+  "period": "2026-12",
+  "headers": [
+    "Dates & Time",
+    "Venue",
+    "Staff concerned",
+    "Activity",
+    "Objectives, Expected Outcomes",
+    "Status of report"
+  ],
+  "activities": [
+    {
+      "date": "Monday 30 Nov - Saturday 05 Dec",
+      "venue": "Douala",
+      "staff": "Coordinator",
+      "activity": "Atelier Régional de Renforcement des Capacités des Agents de Surveillance sur les Techniques de Collecte de données dans le Programme Phytosanitaire Africain",
+      "objectives_outcomes": "",
+      "status": ""
+    },
+    {
+      "date": "Thursday, 3 ; 10:00-13:00",
+      "venue": "Online ; Zoom Meeting",
+      "staff": "NPPOs & IAPSC Staff",
+      "activity": "NPPOs Engagement Meeting Strengthening African Coordination and Representation in IPPC Governance and Technical Bodies",
+      "objectives_outcomes": "",
+      "status": ""
+    },
+    {
+      "date": "Friday 4 ; 10am CET.",
+      "venue": "Online ; Microsoft Teams Meeting",
+      "staff": "STDF, IITA and IAPSC Staff",
+      "activity": "STDF/PG/1016: MEL Onboarding",
+      "objectives_outcomes": "",
+      "status": ""
+    },
+    {
+      "date": "Monday 7 ; 11:00",
+      "venue": "AU-IAPSC Conference Hall",
+      "staff": "African Group of Ambassadors",
+      "activity": "African Group meeting",
+      "objectives_outcomes": "",
+      "status": ""
+    },
+    {
+      "date": "Wednesday 9-Friday 11",
+      "venue": "Lusaka, Zambia",
+      "staff": "Coordinator & ; ARBE Staff",
+      "activity": "Workshop on Pastoralism in Africa",
+      "objectives_outcomes": "",
+      "status": ""
+    }
+  ],
+  "trailing_notes": []
+}

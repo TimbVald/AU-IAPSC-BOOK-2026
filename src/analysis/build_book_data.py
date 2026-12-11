@@ -4,7 +4,7 @@
 - Marks every activity "Realisee - documentee" (user confirmed all took place)
 - Drafts objectives/outcomes text by activity type (editorial, to validate)
 - Selects the most important activities per month for full treatment
-- Computes February-October 2026 stats (November still in progress)
+- Computes February-December 2026 stats (November still in progress)
 - Assigns editorial photos (newsletter/annual archives) to feature slots
 """
 
@@ -24,10 +24,11 @@ MONTHS_FR = {
     "2026-06": ("Juin", "juin"), "2026-07": ("Juillet", "juillet"),
     "2026-08": ("Août", "août"), "2026-09": ("Septembre", "septembre"),
     "2026-10": ("Octobre", "octobre"), "2026-11": ("Novembre", "novembre"),
+    "2026-12": ("Décembre", "décembre"),
 }
 
 SCOPE_MONTHS = ["2026-02", "2026-03", "2026-04", "2026-05", "2026-06",
-                "2026-07", "2026-08", "2026-09", "2026-10"]
+                "2026-07", "2026-08", "2026-09", "2026-10", "2026-12"]
 ONGOING_MONTH = "2026-11"
 
 OBJECTIVES_BY_TYPE = {
@@ -138,6 +139,7 @@ def main() -> None:
                 "id": f"{per}-{i:02d}",
                 "date": r["date"], "venue": r["venue"], "staff": r["staff"],
                 "activity": r["activity"], "country": r["country"],
+                "partners": r.get("partners", ""),
                 "format": r["format"], "type": r["type"],
                 "objectives": draft_objectives(r),
                 "status": "Réalisée — documentée",
@@ -219,7 +221,7 @@ def main() -> None:
     book = {
         "title": "Livre des Activités",
         "subtitle": "AU-IAPSC — Calendrier annuel des activités",
-        "period": "février — octobre 2026",
+        "period": "février — décembre 2026",
         "stats": stats,
         "months": months,
         "duplicates": dupes,
@@ -229,7 +231,7 @@ def main() -> None:
     }
     OUT.write_text(json.dumps(book, ensure_ascii=False, indent=2), encoding="utf-8")
     print("book_data ->", OUT)
-    print("total fev-oct:", len(sub), "| total incl. nov:", len(rows),
+    print("total fev-dec (hors nov):", len(sub), "| total incl. nov:", len(rows),
           "| mois:", len(months), "| doublons:", len(dupes))
     print("stats:", json.dumps(stats["per_month"]), "| photos:", len(photos))
     for d in dupes:

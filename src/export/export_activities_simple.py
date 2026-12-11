@@ -1,7 +1,8 @@
 """Version simplifiee du calendrier : colonnes lisibles + couleurs par mois.
 
-Colonnes : MONTH | DATES | Times | VENUE | COUNTRY | FORMAT | TYPE |
-           STAFF CONCERNED | ACTIVITY | OBJECTIVES | STATUS OF REPORT
+Colonnes : MONTH | DATE | TIME | DURATION | VENUE | COUNTRY | FORMAT |
+           TYPE | STAFF CONCERNED | ACTIVITY | OBJECTIVES | STATUS
+DATE/TIME sont des valeurs natives Excel (yyyy-mm-dd / hh:mm).
 """
 import json
 from pathlib import Path
@@ -22,7 +23,7 @@ MONTHS_FR = {
     "2026-02": "Février", "2026-03": "Mars", "2026-04": "Avril",
     "2026-05": "Mai", "2026-06": "Juin", "2026-07": "Juillet",
     "2026-08": "Août", "2026-09": "Septembre", "2026-10": "Octobre",
-    "2026-11": "Novembre",
+    "2026-11": "Novembre", "2026-12": "Décembre",
 }
 MONTH_ORDER = list(MONTHS_FR)
 
@@ -49,6 +50,7 @@ MONTH_COLORS = {
     "2026-09": ("0B3D24", "E4EEE8", "FFFFFF"),
     "2026-10": ("7D122C", "F0E3E8", "FFFFFF"),
     "2026-11": ("8F6D00", "F8EFD2", "FFFFFF"),
+    "2026-12": ("1F4E79", "E8EEF7", "FFFFFF"),
 }
 
 HEAD_FONT = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
@@ -69,10 +71,11 @@ def clean(s):
     return (s or "").replace("\xa0", " ").strip()
 
 
-HEADERS = ["MONTH", "DATES", "Times", "VENUE", "COUNTRY", "FORMAT", "TYPE",
-           "STAFF CONCERNED", "ACTIVITY", "OBJECTIVES, EXPECTED OUTCOMES",
-           "STATUS OF REPORT"]
-WIDTHS = [12, 34, 22, 36, 14, 13, 14, 32, 52, 52, 20]
+HEADERS = ["MONTH", "DATE", "TIME", "DURATION", "VENUE", "COUNTRY",
+           "FORMAT", "TYPE", "STAFF CONCERNED", "ACTIVITY",
+           "PARTICIPANTS/PARTIENERS",
+           "OBJECTIVES, EXPECTED OUTCOMES", "STATUS OF REPORT"]
+WIDTHS = [12, 12, 10, 10, 36, 14, 13, 14, 32, 52, 30, 52, 20]
 
 
 def est_height(vals):
@@ -85,11 +88,47 @@ def est_height(vals):
     return min(max(lines * 13 + 8, 26), 110)
 
 
+def fmt_duration(ds, de, ts, te):
+    """Duree lisible a partir des dates/heures parsees."""
+    import datetime as _dt
+    days = (de - ds).days if (ds and de) else 0
+    minutes = 0
+    if ts and te:
+        delta = _dt.timedelta(hours=te.hour, minutes=te.minute) - \
+            _dt.timedelta(hours=ts.hour, minutes=ts.minute)
+        minutes = int(delta.total_seconds() // 60)
+        if minutes < 0:
+            minutes += 24 * 60  # plage nocturne
+    if days <= 0 and minutes <= 0:
+        return ""
+    parts = []
+    if days:
+        parts.append(f"{days} j")
+    if minutes:
+        h, m = divmod(minutes, 60)
+        parts.append(f"{h} h" + (f" {m:02d}" if m else ""))
+    return " ".join(parts) if parts else ""
+
+
+def month_key(x):
+    """Mois d'affichage = mois de la date de debut parsee (sinon periode).
+    Exception : les lignes de la matrice de décembre restent en décembre
+    même si l'activité démarre fin novembre (ex. 30 nov. - 5 déc.)."""
+    if x["period"] == "2026-12":
+        return "2026-12"
+    ds, _, _, _ = parse_date_range(x["date"], x["period"])
+    return f"{ds.year}-{ds.month:02d}" if ds else x["period"]
+
+
 def main():
     rows = json.loads(ENR.read_text(encoding="utf-8"))
-    rows.sort(key=lambda r: (MONTH_ORDER.index(r["period"])
-                             if r["period"] in MONTH_ORDER else 99,
-                             r["date"]))
+    parsed = [(x, *parse_date_range(x["date"], x["period"])) for x in rows]
+
+    # regroupement par mois de la date reelle, tri du plus recent au plus ancien
+    groups = {}
+    for item in parsed:
+        groups.setdefault(month_key(item[0]), []).append(item)
+    month_keys = sorted(groups)  # fevrier -> novembre
 
     book = json.loads(BOOK.read_text(encoding="utf-8"))
     obj_map = {}
@@ -121,29 +160,33 @@ def main():
     ws.row_dimensions[2].height = 34
 
     r = 3
-    for per in MONTH_ORDER:
-        mrows = [x for x in rows if x["period"] == per]
-        if not mrows:
-            continue
-        sat_hex, tint_hex, mc_text = MONTH_COLORS.get(per, (GREEN, PALE, "FFFFFF"))
+    import datetime as _dt
+    for per in month_keys:
+        items = sorted(groups[per],
+                       key=lambda it: (it[1] or _dt.date.max))
+        label = MONTHS_FR.get(per, per)
+        sat_hex, tint_hex, mc_text = MONTH_COLORS.get(
+            per, (GREEN, PALE, "FFFFFF"))
         month_fill = PatternFill("solid", fgColor=sat_hex)
         tint_fill = PatternFill("solid", fgColor=tint_hex)
         start = r
-        for x in mrows:
-            ds, de, _, _ = parse_date_range(x["date"], per)
-            status = status_for(per, ds, de, x["date"])
-            obj = obj_map.get((per, clean(x["activity"])), "")
-            vals = [extract_time(x["date"]), clean(x["date"]),
+        for x, ds, de, ts, te in items:
+            status = status_for(x["period"], ds, de, x["date"])
+            obj = obj_map.get((x["period"], clean(x["activity"])), "")
+            vals = [ds, ts, fmt_duration(ds, de, ts, te),
                     clean(x["venue"]), clean(x["country"]),
                     clean(x["format"]), clean(x["type"]),
                     clean(x["staff"]), clean(x["activity"]),
+                    clean(x.get("partners", "")),
                     clean(obj), status]
-            # ordre colonnes B..K : DATES, Times, VENUE, COUNTRY, FORMAT,
-            # TYPE, STAFF, ACTIVITY, OBJECTIVES, STATUS
-            vals = [clean(x["date"]), extract_time(x["date"])] + vals[2:]
-            ws.row_dimensions[r].height = est_height(vals)
+            ws.row_dimensions[r].height = est_height(
+                [str(v) if v else "" for v in vals])
             for col, val in enumerate(vals, 2):
                 c = ws.cell(r, col, val if val else None)
+                if col == 2 and ds:
+                    c.number_format = "yyyy-mm-dd"
+                elif col == 3 and ts:
+                    c.number_format = "hh:mm"
                 c.font = BODY_FONT
                 c.border = BORDER
                 c.alignment = Alignment(wrap_text=True, vertical="center")
@@ -156,12 +199,12 @@ def main():
             cc = ws.cell(rr, 1)
             cc.fill = month_fill
             cc.border = BORDER
-        mc = ws.cell(start, 1, f"{MONTHS_FR[per].upper()}\n2026")
+        mc = ws.cell(start, 1, f"{label.upper()}\n2026")
         mc.font = Font(name="Calibri", size=11, bold=True, color=mc_text)
         mc.alignment = CENTER
 
     ws.freeze_panes = "B3"
-    ws.auto_filter.ref = f"A2:K{r - 1}"
+    ws.auto_filter.ref = f"A2:M{r - 1}"
 
     wb.save(OUT)
     print("xlsx ->", OUT)

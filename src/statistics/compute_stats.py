@@ -1,8 +1,12 @@
 ﻿"""Compute book statistics from extracted activity JSON (raw counts only)."""
 import json
 import re
+import sys
 from collections import Counter
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from partners import partners_for
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "data" / "raw"
@@ -22,6 +26,9 @@ COUNTRY_MAP = {
     "geneva": "Suisse", "switzerland": "Suisse", "seoul": "Corée du Sud", "korea": "Corée du Sud",
     "brussels": "Belgique", "belgium": "Belgique", "malabo": "Guinée équatoriale",
     "mexico": "Mexique", "jamaica": "Jamaïque", "au-iapsc": "Cameroun (Siège)",
+    "lusaka": "Zambie", "zambia": "Zambie", "mbabane": "Eswatini", "eswatini": "Eswatini",
+    "riyad": "Arabie saoudite", "riyadh": "Arabie saoudite", "saudi arabia": "Arabie saoudite",
+    "ibadan": "Nigeria",
     "australia": "Australie", "auhq": "Cameroun (Siège)", "cpi": "Cameroun (Siège)",
     "minader": "Cameroun (Siège)", "hall": "Cameroun (Siège)", "conference hall": "Cameroun (Siège)",
 }
@@ -77,6 +84,7 @@ def main() -> None:
                 "date": a["date"], "venue": a["venue"], "staff": a["staff"],
                 "activity": a["activity"], "objectives": a["objectives_outcomes"],
                 "status": a["status"],
+                "partners": partners_for(d["period"], a["activity"]),
                 "country": detect_country(a["venue"]),
                 "format": detect_format(a["venue"]),
                 "type": classify_type(a["activity"], a["venue"]),
@@ -88,7 +96,7 @@ def main() -> None:
     types = Counter(r["type"] for r in rows)
 
     stats = {
-        "period": "2026-02 to 2026-11",
+        "period": "2026-02 to 2026-12",
         "total_activities": len(rows),
         "months_documented": sorted(months),
         "months_missing": [f"2026-{m:02d}" for m in range(2, 12) if f"2026-{m:02d}" not in months],

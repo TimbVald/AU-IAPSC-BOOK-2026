@@ -32,10 +32,13 @@ _MONTH_RE = re.compile(
     re.IGNORECASE)
 
 # HH:MM am/pm | HH:MM / HHhMM | '16h' (heure seule)
+# | '13-17.00' / '9-17h30' (plage sans deux-points -> 2 horaires)
 _TIME_TOK_RE = re.compile(
-    r"(\d{1,2})\s*[:hH]\s*(\d{2})\s*([apAP])\.?\s*[mM]\.?"
+    r"(\d{1,2})\s*[-–]\s*(\d{1,2})\s*[.,hH]\s*(\d{2})"
+    r"|(\d{1,2})\s*[:hH]\s*(\d{2})\s*([apAP])\.?\s*[mM]\.?"
     r"|(\d{1,2})\s*[:hH]\s*(\d{2})"
-    r"|(\d{1,2})\s*[hH](?![\d:])")
+    r"|(\d{1,2})\s*[hH](?![\d:])"
+    r"|(\d{1,2})\s*([apAP])\.?\s*[mM]\.?")
 
 _SLASH_DATE_RE = re.compile(r"(\d{1,2})\s*[/\.]\s*(\d{1,2})"
                             r"(?:\s*[/\.]\s*(\d{2,4}))?")
@@ -78,14 +81,26 @@ def parse_date_range(date_str, period):
     times = []          # (pos, time, ampm_letter_or_None)
     spans = []
     for m in _TIME_TOK_RE.finditer(s):
+        if m.group(1):                     # '13-17.00' -> 13:00 - 17:00
+            t1 = _to_time(m.group(1), 0, None)
+            t2 = _to_time(m.group(2), m.group(3), None)
+            if t1:
+                times.append((m.start(), t1, None))
+            if t2:
+                times.append((m.end(), t2, None))
+            spans.append(m.span())
+            continue
         ampm = None
-        if m.group(1):                        # HH:MM + am/pm
-            t = _to_time(m.group(1), m.group(2), m.group(3))
-            ampm = m.group(3)
-        elif m.group(4):                      # HH:MM / HHhMM
-            t = _to_time(m.group(4), m.group(5), None)
-        else:                                 # '16h' -> 16:00
-            t = _to_time(m.group(6), 0, None)
+        if m.group(4):                        # HH:MM + am/pm
+            t = _to_time(m.group(4), m.group(5), m.group(6))
+            ampm = m.group(6)
+        elif m.group(7):                      # HH:MM / HHhMM
+            t = _to_time(m.group(7), m.group(8), None)
+        elif m.group(9):                      # '16h' -> 16:00
+            t = _to_time(m.group(9), 0, None)
+        else:                                 # '10am' / '3 pm' -> HH:00
+            t = _to_time(m.group(10), 0, m.group(11))
+            ampm = m.group(11)
         if t:
             times.append((m.start(), t, (ampm or "").lower() or None))
             spans.append(m.span())
@@ -103,19 +118,23 @@ def parse_date_range(date_str, period):
     ym = _YEAR_RE.search(work)
     year_exp = int(ym.group(1)) if ym else None
 
-    # 2) slash date '26/02' or '26/02/2026' -> single day
-    sm = _SLASH_DATE_RE.search(work)
-    if sm:
+    # 2) slash dates '26/02', '13/04/2026 a 17/04/2026' -> jour ou plage
+    sms = []
+    for sm in _SLASH_DATE_RE.finditer(work):
         try:
             d, mn = int(sm.group(1)), int(sm.group(2))
             y = sm.group(3)
             yr = int(y) if y else (year_exp or 2026)
             if y and len(y) == 2:
                 yr = 2000 + yr
-            dt = datetime.date(yr, mn, d)
-            return dt, dt, t_start, t_end
+            sms.append(datetime.date(yr, mn, d))
         except ValueError:
             pass
+    if sms:
+        ds0, de0 = sms[0], sms[-1]
+        if de0 < ds0:
+            de0 = ds0
+        return ds0, de0, t_start, t_end
 
     # 3) month names
     month_matches = list(_MONTH_RE.finditer(work))
